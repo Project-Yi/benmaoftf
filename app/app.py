@@ -135,7 +135,6 @@ class CopilotApp(QObject):
         self._answering = False
         self._pending_answer = False
         self._vision_running = False
-        self._last_vision_completed_at = 0.0
         # 模型把这句话判成“等待问题”时，是否已经用过一次“按大意重答”的宽容重试
         self._answer_retried = False
         self._listening = False
@@ -460,18 +459,12 @@ class CopilotApp(QObject):
                 phase="waiting_answer",
             )
             self.set_status("定时识题已开启：等待本次 AI 答案")
-        elif self._last_vision_completed_at > 0:
-            self._arm_after_answer_capture()
-            self.set_status(
-                f"定时识题已开启：答案完成后延迟 {self._capture_schedule_seconds} 秒"
-            )
-        else:
-            self.remote_state.set_capture_schedule(
-                "after_answer",
-                self._capture_schedule_seconds,
-                phase="waiting_answer",
-            )
-            self.set_status("定时识题已开启：先截图识题，答案后会继续")
+            return
+
+        self._arm_after_answer_capture(initial=True)
+        self.set_status(
+            f"定时识题已开启：{self._capture_schedule_seconds} 秒后首次识题，答后延迟 {self._capture_schedule_seconds} 秒"
+        )
 
     def _stop_capture_schedule(self) -> None:
         self._after_answer_capture_timer.stop()
@@ -481,7 +474,7 @@ class CopilotApp(QObject):
             "off", self._capture_schedule_seconds, phase="idle"
         )
 
-    def _arm_after_answer_capture(self) -> None:
+    def _arm_after_answer_capture(self, initial: bool = False) -> None:
         if self._capture_schedule_mode != "after_answer" or not self._phone_active:
             return
         self._after_answer_capture_timer.start(self._capture_schedule_seconds * 1000)
@@ -489,7 +482,7 @@ class CopilotApp(QObject):
             "after_answer",
             self._capture_schedule_seconds,
             next_in=self._capture_schedule_seconds,
-            phase="scheduled",
+            phase="initial" if initial else "scheduled",
         )
 
     def _run_scheduled_capture(self) -> None:
@@ -1335,9 +1328,9 @@ class CopilotApp(QObject):
         self.notes.add_exam(images)
         self.remote_state.begin_answer("exam")
         self._vision_running = True
-        if self._capture_schedule_mode != "off":
+        if self._capture_schedule_mode == "after_answer":
             self.remote_state.set_capture_schedule(
-                self._capture_schedule_mode,
+                "after_answer",
                 self._capture_schedule_seconds,
                 phase="capturing",
             )
@@ -1346,7 +1339,6 @@ class CopilotApp(QObject):
 
     def on_vision_completed(self) -> None:
         self._vision_running = False
-        self._last_vision_completed_at = time.monotonic()
         self.remote_state.end_answer()
         if not self._phone_active:
             self.overlay.finish()

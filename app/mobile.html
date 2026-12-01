@@ -247,9 +247,13 @@
       if (view.phase === 'error') {
         label.textContent = '识题失败，手动截图后继续';
       } else if (remaining > 0) {
-        label.textContent = '答案后 ' + remaining + ' 秒截图';
+        label.textContent = view.phase === 'initial'
+          ? remaining + ' 秒后首次截图'
+          : '答案后 ' + remaining + ' 秒截图';
       } else if (view.phase === 'capturing') {
         label.textContent = '正在自动识题';
+      } else if (view.phase === 'initial') {
+        label.textContent = '正在准备自动识题';
       } else {
         label.textContent = '等待 AI 答案完成';
       }
