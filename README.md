@@ -6,7 +6,7 @@
 
 ---
 ## 下载使用
-直接在`release` 中下载`bengmao-interview-copilot-v1.1.1-win64.zip`，解压后打开`笨猫面试助手.exe`进行配置使用。
+直接在`release` 中下载`bengmao-interview-copilot-v1.1.2-win64.zip`，解压后打开`笨猫面试助手.exe`进行配置使用。
 
 ## 功能一览
 

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,54 @@ from app.config import DEFAULT_CONFIG
 
 ROOT = Path(__file__).resolve().parent
 NAME = "笨猫面试助手"
+
+
+def _build_env() -> dict[str, str]:
+    """Ensure PyInstaller resolves DLLs from the target Python/Conda env first."""
+    env = os.environ.copy()
+    prefix = Path(sys.prefix).resolve()
+    candidates = [
+        prefix,
+        prefix / "Library" / "mingw-w64" / "bin",
+        prefix / "Library" / "usr" / "bin",
+        prefix / "Library" / "bin",
+        prefix / "Scripts",
+        prefix / "DLLs",
+    ]
+    prepend = [str(p) for p in candidates if p.is_dir()]
+    existing = env.get("PATH", "")
+    env["PATH"] = os.pathsep.join(prepend + ([existing] if existing else []))
+    env["CONDA_PREFIX"] = str(prefix)
+    return env
+
+
+def _verify_ssl(dist: Path) -> None:
+    """Verify packaged _ssl.pyd loads with only _internal and System32 on PATH."""
+    internal = dist / "_internal"
+    ssl_pyd = internal / "_ssl.pyd"
+    if not ssl_pyd.is_file():
+        return
+    sys32 = str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32")
+    isolated_env = os.environ.copy()
+    isolated_env["PATH"] = os.pathsep.join([str(internal), sys32])
+    code = (
+        "import importlib.util, os;"
+        f"internal = {str(internal)!r};"
+        "os.add_dll_directory(internal);"
+        "spec = importlib.util.spec_from_file_location('_ssl', os.path.join(internal, '_ssl.pyd'));"
+        "mod = importlib.util.module_from_spec(spec);"
+        "spec.loader.exec_module(mod)"
+    )
+    res = subprocess.run(
+        [sys.executable, "-c", code],
+        env=isolated_env,
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0:
+        raise RuntimeError(
+            f"打包产物 _ssl.pyd 校验失败（OpenSSL DLL 可能版本不匹配）：\n{res.stderr}"
+        )
 
 
 def main() -> int:
@@ -59,12 +108,13 @@ def main() -> int:
         "_cffi_backend",
         "main.py",
     ]
-    result = subprocess.run(cmd, cwd=ROOT)
+    result = subprocess.run(cmd, cwd=ROOT, env=_build_env())
     if result.returncode != 0:
         print("PyInstaller 打包失败")
         return result.returncode
 
     dist = ROOT / "dist" / NAME
+    _verify_ssl(dist)
     if share:
         # 分享版：Key 留空，知识库和模型都不带，由对方在程序里自己下载
         payload = json.loads(json.dumps(DEFAULT_CONFIG))
